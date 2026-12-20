@@ -53,6 +53,34 @@ jobs:
           rm -rf "$APP/PlugIns" "$APP/Watch"
           mkdir -p Payload
           cp -R "$APP" Payload/
+          # v2: ad-hoc sign WITH app-group entitlements. Unsigned IPA has no
+          # signed entitlements, so iDroid does not create the shared
+          # container Signal needs at startup -> instant crash (v1).
+          cat > /tmp/signal-idroid.entitlements <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>application-identifier</key>
+            <string>org.whispersystems.signal</string>
+            <key>com.apple.security.application-groups</key>
+            <array>
+              <string>group.org.whispersystems.signal.group</string>
+              <string>group.org.whispersystems.signal.group.staging</string>
+            </array>
+            <key>keychain-access-groups</key>
+            <array>
+              <string>org.whispersystems.signal</string>
+            </array>
+            <key>get-task-allow</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          find Payload/Signal.app/Frameworks -maxdepth 1 -name "*.framework" -exec codesign --force --sign - {} \;
+          find Payload/Signal.app -maxdepth 2 -name "*.dylib" -exec codesign --force --sign - {} \; || true
+          codesign --force --sign - --entitlements /tmp/signal-idroid.entitlements Payload/Signal.app
+          codesign -d --entitlements :- Payload/Signal.app
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/Signal.app/Info.plist || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Payload/Signal.app/Info.plist || true
           zip -qry Signal.ipa Payload
